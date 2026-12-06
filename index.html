@@ -1,0 +1,676 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PowerCrux: context-aware power-stage component recommendation</title>
+<meta name="description" content="PowerCrux recommends MOSFETs, inductors and capacitors for power converter stages, checked against their datasheets at your circuit's real operating conditions, with the margin to failure and the arithmetic behind every result.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #070a0f;
+    --bg-2: #0b1018;
+    --panel: rgba(18, 25, 36, 0.72);
+    --panel-solid: #111824;
+    --edge: rgba(120, 160, 210, 0.16);
+    --edge-strong: rgba(120, 160, 210, 0.32);
+    --text: #e8eef6;
+    --muted: #93a1b3;
+    --dim: #5d6b7e;
+    --cyan: #3b82f6;
+    --amber: #f59e0b;
+    --green: #3ddc84;
+    --red: #ff5d5d;
+    --sans: "Space Grotesk", system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+    --mono: "JetBrains Mono", ui-monospace, "Cascadia Mono", Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  html, body { margin: 0; }
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--sans);
+    line-height: 1.6;
+    -webkit-font-smoothing: antialiased;
+    overflow-x: hidden;
+  }
+  /* background: smooth dark slate with soft brand-colour light (no grid) */
+  body::before {
+    content: ""; position: fixed; inset: 0; z-index: -2;
+    background:
+      radial-gradient(ellipse 60% 45% at 92% 105%, rgba(245,158,11,0.06), transparent 70%),
+      radial-gradient(ellipse 55% 50% at 0% 55%, rgba(59,130,246,0.06), transparent 70%),
+      linear-gradient(180deg, #0c1320 0%, #080c13 45%, var(--bg) 100%);
+  }
+  body::after {
+    content: ""; position: fixed; z-index: -1; pointer-events: none;
+    width: 900px; height: 900px; left: 50%; top: -420px; transform: translateX(-50%);
+    background: radial-gradient(circle, rgba(59,130,246,0.13), transparent 62%);
+  }
+  a { color: inherit; }
+  .wrap { max-width: 1120px; margin: 0 auto; padding: 0 24px; }
+  .mono { font-family: var(--mono); }
+
+  /* nav */
+  nav {
+    position: sticky; top: 0; z-index: 10;
+    backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+    background: rgba(7,10,15,0.72); border-bottom: 1px solid var(--edge);
+  }
+  nav .wrap { display: flex; align-items: center; justify-content: space-between; height: 64px; }
+  .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 1.12rem; letter-spacing: 0.01em; text-decoration: none; }
+  .brand b { color: inherit; font-weight: 700; }
+  .brand svg { display: block; }
+  .links { display: flex; gap: 28px; align-items: center; font-size: 0.93rem; }
+  .links a { text-decoration: none; color: var(--muted); }
+  .links a:hover { color: var(--text); }
+  .links a.pill { color: var(--text); border: 1px solid var(--edge-strong); padding: 7px 16px; border-radius: 999px; }
+  .links a.pill:hover { border-color: var(--cyan); }
+  @media (max-width: 760px) { .links a:not(.pill) { display: none; } }
+
+  /* hero */
+  .hero { display: grid; grid-template-columns: 1fr; gap: 56px; align-items: center; padding: 96px 0 72px; position: relative; isolation: isolate; }
+  /* margin scan: a scan line sweeps failure mechanisms behind the hero; each resolves to a verdict as it passes */
+  .scan-bg { position: absolute; top: 0; bottom: 0; left: 50%; width: 100vw; transform: translateX(-50%); z-index: -1; pointer-events: none;
+    -webkit-mask-image: linear-gradient(180deg, transparent 0, #000 14%, #000 78%, transparent 100%);
+    mask-image: linear-gradient(180deg, transparent 0, #000 14%, #000 78%, transparent 100%); }
+  .hero > div { max-width: 820px; }
+  .eyebrow { font-family: var(--mono); font-size: 0.78rem; letter-spacing: 0.16em; text-transform: uppercase; color: var(--cyan); display: inline-flex; align-items: center; gap: 10px; margin: 0 0 22px; }
+  .eyebrow::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--cyan); box-shadow: 0 0 12px var(--cyan); }
+  h1 { font-size: clamp(2.2rem, 4.6vw, 3.5rem); line-height: 1.08; letter-spacing: -0.02em; font-weight: 700; margin: 0 0 24px; }
+  h1 .grad { background: linear-gradient(90deg, var(--cyan), #7db4ff 55%, var(--amber)); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  .lead { font-size: 1.14rem; color: var(--muted); max-width: 560px; margin: 0 0 34px; }
+  .ctas { display: flex; flex-wrap: wrap; gap: 14px; }
+  .btn { display: inline-block; text-decoration: none; font-weight: 600; border-radius: 10px; padding: 13px 24px; font-size: 0.98rem; }
+  .btn.primary { background: linear-gradient(135deg, var(--cyan), #2563eb); color: #ffffff; box-shadow: 0 8px 30px rgba(59,130,246,0.25); }
+  .btn.primary:hover { filter: brightness(1.08); }
+  .btn.ghost { border: 1px solid var(--edge-strong); color: var(--text); }
+  .btn.ghost:hover { border-color: var(--cyan); }
+
+  /* readout panel */
+  .readout {
+    position: relative; background: var(--panel); border: 1px solid var(--edge-strong);
+    border-radius: 16px; padding: 22px 22px 18px; box-shadow: 0 30px 80px rgba(0,0,0,0.5), inset 0 1px 0 rgba(255,255,255,0.04);
+  }
+  .readout::before { content: ""; position: absolute; inset: -1px; border-radius: 16px; padding: 1px; background: linear-gradient(140deg, rgba(59,130,246,0.6), transparent 40%, transparent 70%, rgba(245,158,11,0.45)); -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask-composite: exclude; pointer-events: none; }
+  .ro-head { display: flex; justify-content: space-between; align-items: center; font-family: var(--mono); font-size: 0.74rem; color: var(--dim); letter-spacing: 0.08em; text-transform: uppercase; margin-bottom: 14px; }
+  .ro-head .live { color: var(--green); display: inline-flex; align-items: center; gap: 6px; }
+  .ro-head .live::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--green); animation: blink 1.8s infinite; }
+  .wave { width: 100%; height: 74px; display: block; margin-bottom: 14px; }
+  .wave path { fill: none; stroke-width: 1.6; }
+  .wave .sw { stroke: var(--cyan); stroke-dasharray: 900; stroke-dashoffset: 900; animation: draw 3.2s ease-out forwards; }
+  .wave .il { stroke: var(--amber); opacity: 0.9; stroke-dasharray: 900; stroke-dashoffset: 900; animation: draw 3.2s 0.4s ease-out forwards; }
+  .wave text { font-family: var(--mono); font-size: 9px; fill: var(--dim); }
+  .row { display: grid; grid-template-columns: 1fr auto; gap: 4px 12px; align-items: center; padding: 10px 0; border-top: 1px solid var(--edge); opacity: 0; animation: rise 0.6s ease-out forwards; }
+  /* rows are the 2nd to 5th div in the panel (after .ro-head) */
+  .row:nth-of-type(2) { animation-delay: 0.6s; } .row:nth-of-type(3) { animation-delay: 0.9s; } .row:nth-of-type(4) { animation-delay: 1.2s; } .row:nth-of-type(5) { animation-delay: 1.5s; }
+  .row .k { font-size: 0.9rem; }
+  .row .k small { display: block; color: var(--dim); font-family: var(--mono); font-size: 0.72rem; }
+  .row .v, .frow .v { font-family: var(--mono); font-size: 0.8rem; padding: 3px 10px; border-radius: 999px; }
+  .v.ok { color: var(--green); background: rgba(61,220,132,0.1); border: 1px solid rgba(61,220,132,0.3); }
+  .v.warn { color: var(--amber); background: rgba(245,158,11,0.1); border: 1px solid rgba(245,158,11,0.3); }
+  .v.na { color: var(--muted); background: rgba(147,161,179,0.08); border: 1px solid rgba(147,161,179,0.25); }
+  .meter { grid-column: 1 / -1; height: 5px; border-radius: 3px; background: rgba(255,255,255,0.06); overflow: hidden; }
+  .meter i { display: block; height: 100%; border-radius: 3px; background: linear-gradient(90deg, var(--cyan), var(--green)); transform-origin: left; transform: scaleX(0); animation: fill 1.2s 1.2s ease-out forwards; }
+  .meter i.w { background: linear-gradient(90deg, var(--amber), #ffcf70); }
+  .ro-foot { font-family: var(--mono); font-size: 0.7rem; color: var(--dim); margin-top: 10px; }
+  @keyframes draw { to { stroke-dashoffset: 0; } }
+  @keyframes rise { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+  @keyframes fill { to { transform: scaleX(1); } }
+  @keyframes blink { 50% { opacity: 0.25; } }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation: none !important; }
+    .row { opacity: 1; } .meter i { transform: scaleX(1); } .wave path { stroke-dashoffset: 0; }
+  }
+
+  /* stats strip */
+  .strip { display: grid; grid-template-columns: repeat(4, 1fr); border: 1px solid var(--edge); border-radius: 14px; background: var(--panel); overflow: hidden; }
+  .strip div { padding: 22px 24px; border-right: 1px solid var(--edge); }
+  .strip div:last-child { border-right: 0; }
+  .strip b { display: block; font-size: 1.7rem; font-weight: 600; letter-spacing: -0.01em; }
+  .strip span { color: var(--muted); font-size: 0.9rem; }
+
+  /* sections */
+  section { padding: 104px 0 0; }
+  .sec-label { font-family: var(--mono); font-size: 0.76rem; letter-spacing: 0.16em; text-transform: uppercase; color: var(--amber); margin: 0 0 14px; }
+  h2 { font-size: clamp(1.7rem, 3.2vw, 2.4rem); line-height: 1.15; letter-spacing: -0.015em; margin: 0 0 16px; max-width: 760px; }
+  .sub { color: var(--muted); font-size: 1.05rem; max-width: 680px; margin: 0 0 44px; }
+
+  /* pipeline */
+  .pipe { display: grid; grid-template-columns: repeat(5, 1fr); gap: 0; position: relative; }
+  .pipe::before { content: ""; position: absolute; top: 27px; left: 10%; right: 10%; height: 1px; background: linear-gradient(90deg, var(--cyan), var(--amber)); opacity: 0.5; }
+  .node { text-align: center; padding: 0 8px; position: relative; }
+  .node .dot { width: 54px; height: 54px; margin: 0 auto 14px; border-radius: 50%; display: grid; place-items: center; background: var(--panel-solid); border: 1px solid var(--edge-strong); font-family: var(--mono); font-size: 0.82rem; color: var(--cyan); box-shadow: 0 0 0 6px var(--bg); }
+  .node h4 { margin: 0 0 4px; font-size: 1rem; font-weight: 600; }
+  .node p { margin: 0; color: var(--muted); font-size: 0.86rem; }
+
+  /* capability cards */
+  .caps { display: grid; grid-template-columns: repeat(2, 1fr); gap: 20px; }
+  .cap { background: var(--panel); border: 1px solid var(--edge); border-radius: 16px; padding: 28px; transition: border-color 0.2s, transform 0.2s; }
+  .cap:hover { border-color: var(--edge-strong); transform: translateY(-2px); }
+  .cap-top { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-bottom: 6px; }
+  .cap h3 { margin: 0; font-size: 1.3rem; font-weight: 600; }
+  .cap .idx { font-family: var(--mono); color: var(--dim); font-size: 0.78rem; }
+  .cap .what { color: var(--muted); font-size: 0.95rem; margin: 0 0 18px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 8px; }
+  .chip { font-size: 0.82rem; padding: 5px 11px; border-radius: 999px; background: rgba(59,130,246,0.07); border: 1px solid rgba(59,130,246,0.22); color: #dbe7ff; }
+  .cap.amber .chip { background: rgba(245,158,11,0.07); border-color: rgba(245,158,11,0.25); color: #f8e2bd; }
+
+  /* two-column feature */
+  .split { display: grid; grid-template-columns: 1fr 1fr; gap: 40px; align-items: start; }
+  .feature-list { display: grid; gap: 14px; }
+  .feat { display: grid; grid-template-columns: 34px 1fr; gap: 14px; padding: 18px; border: 1px solid var(--edge); border-radius: 14px; background: var(--panel); }
+  .feat .ic { width: 34px; height: 34px; border-radius: 9px; display: grid; place-items: center; background: rgba(59,130,246,0.1); color: var(--cyan); font-family: var(--mono); font-size: 0.8rem; }
+  .feat h4 { margin: 0 0 3px; font-size: 1rem; }
+  .feat p { margin: 0; color: var(--muted); font-size: 0.92rem; }
+
+  /* derivation terminal */
+  .term { background: #05080c; border: 1px solid var(--edge-strong); border-radius: 14px; overflow: hidden; font-family: var(--mono); font-size: 0.82rem; }
+  .term-bar { display: flex; gap: 7px; padding: 12px 14px; border-bottom: 1px solid var(--edge); align-items: center; }
+  .term-bar i { width: 9px; height: 9px; border-radius: 50%; background: #233042; }
+  .term-bar span { margin-left: 8px; color: var(--dim); font-size: 0.74rem; }
+  .term pre { margin: 0; padding: 18px 18px 20px; white-space: pre-wrap; line-height: 1.75; color: #bfcad8; }
+  .term .c { color: var(--dim); } .term .h { color: var(--cyan); } .term .a { color: var(--amber); } .term .g { color: var(--green); }
+  /* self-writing derivation: lines type out one by one when the box scrolls into view */
+  .term pre .ln { display: block; min-height: 1.75em; }
+  .term pre.typing .ln { clip-path: inset(0 100% 0 0); }
+  .term pre.typing .ln.cur::after { content: "\258B"; color: var(--cyan); margin-left: 3px; animation: blink 1s steps(1) infinite; }
+  .term pre.done .ln:last-child { animation: passflash 1.6s ease-out; border-radius: 4px; }
+  @keyframes type { to { clip-path: inset(0 0 0 0); } }
+  @keyframes passflash { 0% { background: rgba(61,220,132,0.28); } 100% { background: transparent; } }
+  @media (prefers-reduced-motion: reduce) { .term pre.typing .ln { clip-path: none; } }
+
+  /* honest gap: a card that turns over to show why a check can't be assessed */
+  .gap-demo { display: grid; grid-template-columns: 0.8fr 1.2fr; gap: 40px; align-items: center; margin-top: 44px; }
+  .gap-demo h3 { margin: 0 0 10px; font-size: 1.25rem; }
+  .gap-demo .gap-copy p { margin: 0 0 10px; color: var(--muted); }
+  .gap-demo .hint { font-family: var(--mono); font-size: 0.76rem; color: var(--dim); }
+  .flip { perspective: 1400px; cursor: pointer; outline: none; border-radius: 16px; }
+  .flip:focus-visible { box-shadow: 0 0 0 2px var(--cyan); }
+  .flip-in { display: grid; transition: transform 0.9s cubic-bezier(.2,.7,.2,1); transform-style: preserve-3d; }
+  .flip.on .flip-in { transform: rotateY(180deg); }
+  .face { grid-area: 1 / 1; backface-visibility: hidden; -webkit-backface-visibility: hidden; border: 1px solid var(--edge-strong); border-radius: 16px; background: var(--panel-solid); padding: 22px 22px 18px; }
+  .face.back { transform: rotateY(180deg); }
+  .face .fh { display: flex; justify-content: space-between; align-items: center; font-family: var(--mono); font-size: 0.72rem; color: var(--dim); letter-spacing: 0.08em; text-transform: uppercase; margin-bottom: 14px; }
+  .face .frow { display: grid; grid-template-columns: 1fr auto; gap: 4px 12px; align-items: center; padding: 12px 0; border-top: 1px solid var(--edge); }
+  .face .frow .k { font-size: 0.95rem; }
+  .face .frow .k small { display: block; color: var(--dim); font-family: var(--mono); font-size: 0.74rem; }
+  .face .why { display: grid; grid-template-columns: 128px 1fr; gap: 6px 14px; padding: 10px 0; border-top: 1px solid var(--edge); font-size: 0.9rem; }
+  .face .why b { font-family: var(--mono); font-size: 0.74rem; font-weight: 500; color: var(--amber); letter-spacing: 0.04em; text-transform: uppercase; padding-top: 2px; }
+  .face .why span { color: var(--muted); }
+  .face .turn { font-family: var(--mono); font-size: 0.72rem; color: var(--dim); margin-top: 8px; }
+  @media (prefers-reduced-motion: reduce) { .flip-in { transition: none; } }
+
+  /* context */
+  .ctx { display: grid; grid-template-columns: repeat(3, 1fr); gap: 20px; }
+  .ctx-card { border: 1px solid var(--edge); border-radius: 16px; padding: 24px; background: linear-gradient(180deg, rgba(59,130,246,0.05), transparent 60%), var(--panel); }
+  .ctx-card h4 { margin: 0 0 8px; font-size: 1.05rem; }
+  .ctx-card p { margin: 0 0 14px; color: var(--muted); font-size: 0.93rem; }
+
+  /* principles */
+  .principles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 20px; }
+  .pr { padding: 26px; border-radius: 16px; border: 1px solid var(--edge); background: var(--panel); position: relative; overflow: hidden; }
+  .pr::after { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 2px; background: linear-gradient(180deg, var(--cyan), var(--amber)); }
+  .pr h4 { margin: 0 0 8px; font-size: 1.08rem; }
+  .pr p { margin: 0; color: var(--muted); font-size: 0.94rem; }
+
+  /* scope */
+  .scope { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+  .sc { border: 1px solid var(--edge); border-radius: 16px; padding: 26px; background: var(--panel); }
+  .sc .tag { font-family: var(--mono); font-size: 0.72rem; letter-spacing: 0.12em; text-transform: uppercase; }
+  .sc.now .tag { color: var(--green); } .sc.next .tag { color: var(--dim); }
+  .sc h4 { margin: 8px 0 8px; font-size: 1.12rem; }
+  .sc p { margin: 0; color: var(--muted); font-size: 0.94rem; }
+
+  /* access */
+  .access { margin: 104px 0 0; border-radius: 22px; padding: 64px 48px; text-align: center; position: relative; overflow: hidden; border: 1px solid var(--edge-strong); background: radial-gradient(ellipse at 50% 0%, rgba(59,130,246,0.16), transparent 60%), var(--panel-solid); }
+  .access h2 { margin: 0 auto 14px; }
+  .access p { color: var(--muted); max-width: 620px; margin: 0 auto 30px; font-size: 1.05rem; }
+
+  footer { margin-top: 80px; border-top: 1px solid var(--edge); padding: 28px 0 44px; color: var(--dim); font-size: 0.86rem; }
+  footer .wrap { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 12px; }
+
+  /* responsive */
+  @media (max-width: 960px) {
+    .hero { grid-template-columns: 1fr; gap: 44px; padding: 64px 0 56px; }
+    .split { grid-template-columns: 1fr; }
+    .ctx, .principles, .gap-demo { grid-template-columns: 1fr; }
+    .gap-demo { gap: 22px; }
+    .strip { grid-template-columns: repeat(2, 1fr); }
+    .strip div:nth-child(2) { border-right: 0; }
+    .strip div:nth-child(-n+2) { border-bottom: 1px solid var(--edge); }
+  }
+  @media (max-width: 760px) {
+    .caps, .scope { grid-template-columns: 1fr; }
+    .pipe { grid-template-columns: 1fr; gap: 18px; }
+    .pipe::before { top: 0; bottom: 0; left: 27px; right: auto; width: 1px; height: auto; background: linear-gradient(180deg, var(--cyan), var(--amber)); }
+    .node { display: grid; grid-template-columns: 54px 1fr; gap: 16px; text-align: left; padding: 0; align-items: center; }
+    .node .dot { margin: 0; }
+    section { padding-top: 80px; }
+    .access { padding: 44px 22px; margin-top: 80px; }
+  }
+  @media (max-width: 520px) {
+    .wrap { padding: 0 16px; }
+    .strip { grid-template-columns: 1fr; }
+    .strip div { border-right: 0; border-bottom: 1px solid var(--edge); }
+    .strip div:last-child { border-bottom: 0; }
+    .cap, .pr, .sc, .ctx-card { padding: 22px; }
+    .term { font-size: 0.7rem; }
+    .face .why { grid-template-columns: 1fr; gap: 2px; }
+    .term pre { padding: 14px; }
+  }
+</style>
+</head>
+<body>
+
+<nav>
+  <div class="wrap">
+    <a class="brand" href="#top" aria-label="PowerCrux home">
+      <svg width="30" height="30" viewBox="0 0 135 135" aria-hidden="true">
+        <path d="M30 25 V105 H110" stroke="#94A3B8" stroke-width="7" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+        <path d="M36 34 H62 Q70 34 76 48 L104 92" stroke="#F59E0B" stroke-width="8" fill="none" stroke-linecap="round"/>
+        <path d="M36 52 H54 Q61 52 66 63 L88 96" stroke="#3B82F6" stroke-width="5" stroke-dasharray="8 7" fill="none"/>
+        <circle cx="48" cy="82" r="10" fill="#3B82F6"/>
+      </svg>
+      <span>Power<b>Crux</b></span>
+    </a>
+    <div class="links">
+      <a href="#capabilities">Capabilities</a>
+      <a href="#datasheets">Datasheets</a>
+      <a href="#deterministic">How it decides</a>
+      <a class="pill" href="#access">Request access</a>
+    </div>
+  </div>
+</nav>
+
+<main id="top" class="wrap">
+
+  <div class="hero">
+    <canvas class="scan-bg" aria-hidden="true"></canvas>
+    <div>
+      <p class="eyebrow">Failure-risk-aware component selection</p>
+      <h1>Context-aware power-stage component recommendation, <span class="grad">with margin to failure.</span></h1>
+      <p class="lead">PowerCrux recommends MOSFETs, inductors and capacitors for your converter's power stage. It filters out parts that can't meet your basic requirements, then evaluates each one that passes against the ways it can fail. Your design spec and operating environment set the stress on every part, and PowerCrux shows each part's margin to each failure, along with transparent reasoning.</p>
+      <div class="ctas">
+        <a class="btn primary" href="#access">Request early access</a>
+        <a class="btn ghost" href="#capabilities">See what it checks</a>
+      </div>
+    </div>
+  </div>
+
+  <div class="strip">
+    <div><b>4</b><span>component families in one design</span></div>
+    <div><b>20+</b><span>failure mechanisms assessed per design</span></div>
+    <div><b>1</b><span>operating point drives every check</span></div>
+    <div><b>0</b><span>pass or fail decisions made by AI</span></div>
+  </div>
+
+  <section id="flow">
+    <p class="sec-label">One design flow</p>
+    <h2>From operating point to a complete, checked power stage.</h2>
+    <p class="sub">One operating point drives every stage. Where parts depend on each other, PowerCrux carries the choice forward: the inductor you select sets the ripple current the output capacitors are sized and checked for.</p>
+    <div class="pipe">
+      <div class="node"><div class="dot">00</div><div><h4>Operating point</h4><p>Input range, output, power, frequency, transients, temperatures</p></div></div>
+      <div class="node"><div class="dot">01</div><div><h4>MOSFETs</h4><p>Switches assessed for stress, heat and degradation</p></div></div>
+      <div class="node"><div class="dot">02</div><div><h4>Inductor</h4><p>Saturation, loss and survivability</p></div></div>
+      <div class="node"><div class="dot">03</div><div><h4>Output capacitors</h4><p>Banks sized for ripple and load steps</p></div></div>
+      <div class="node"><div class="dot">04</div><div><h4>Input capacitors</h4><p>Ceramic and bulk banks for ripple current</p></div></div>
+    </div>
+  </section>
+
+  <section id="capabilities">
+    <p class="sec-label">Capabilities</p>
+    <h2>Assessed the way failures actually happen.</h2>
+    <p class="sub">Not just a voltage and current rating check. PowerCrux looks at each part through the mechanisms by which that component can fail.</p>
+    <div class="caps">
+      <div class="cap">
+        <div class="cap-top"><h3>MOSFETs</h3><span class="idx">01</span></div>
+        <p class="what">Drain-source short risks, slow degradation and the context the part will live in.</p>
+        <div class="chips">
+          <span class="chip">Thermal overstress at target Tj</span>
+          <span class="chip">Avalanche and latch-up</span>
+          <span class="chip">Shoot-through, induced dv/dt turn-on</span>
+          <span class="chip">Gate oxide damage</span>
+          <span class="chip">di/dt and bond-wire fatigue</span>
+          <span class="chip">Body diode degradation</span>
+          <span class="chip">R_DS(on) and V_GS(th) drift with temperature</span>
+          <span class="chip">Manufacturing tolerance sensitivity</span>
+          <span class="chip">Package and interconnect limits</span>
+          <span class="chip">Gate charge at the operating point</span>
+          <span class="chip">Environmental sensitivity</span>
+        </div>
+      </div>
+      <div class="cap amber">
+        <div class="cap-top"><h3>Inductors</h3><span class="idx">02</span></div>
+        <p class="what">Survivability up to the peak current you expect your load to demand, not the headline rating.</p>
+        <div class="chips">
+          <span class="chip">Saturation from the L vs I curve</span>
+          <span class="chip">Saturation at a stated inductance drop</span>
+          <span class="chip">Loss modelling and temperature rise</span>
+          <span class="chip">Insulation stress</span>
+          <span class="chip">Mechanical and corrosion risk</span>
+        </div>
+      </div>
+      <div class="cap amber">
+        <div class="cap-top"><h3>Output capacitors</h3><span class="idx">03</span></div>
+        <p class="what">Banks that hold ripple and load-step limits with the capacitance they really deliver.</p>
+        <div class="chips">
+          <span class="chip">Effective capacitance under DC bias</span>
+          <span class="chip">Bank impedance from ESR, ESL and C</span>
+          <span class="chip">Ripple and load-step transient</span>
+          <span class="chip">Voltage stress</span>
+          <span class="chip">Ripple heating and thermal margin</span>
+        </div>
+      </div>
+      <div class="cap">
+        <div class="cap-top"><h3>Input capacitors</h3><span class="idx">04</span></div>
+        <p class="what">Ceramic and bulk banks sized for the ripple current your switches draw.</p>
+        <div class="chips">
+          <span class="chip">RMS ripple current stress</span>
+          <span class="chip">DC bias at maximum input voltage</span>
+          <span class="chip">Ceramic and bulk bank formation</span>
+          <span class="chip">Input transient and ESR</span>
+          <span class="chip">Thermal and mechanical limits</span>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="datasheets">
+    <div class="split">
+      <div>
+        <p class="sec-label">Datasheet intelligence</p>
+        <h2>Reads datasheets the way an engineer does.</h2>
+        <p class="sub">Datasheets differ by maker in layout, units and test conditions. PowerCrux reads each value together with the condition it was measured at, and validates it before any check uses it.</p>
+        <div class="feature-list">
+          <div class="feat"><div class="ic">T</div><div><h4>Tables by cell position</h4><p>Values are taken from the right row and column, with their test conditions attached.</p></div></div>
+          <div class="feat"><div class="ic">G</div><div><h4>Graphs by their axes</h4><p>Curves are found by axis titles and units, read point by point, and interpolated.</p></div></div>
+          <div class="feat"><div class="ic">S</div><div><h4>Scanned pages too</h4><p>Picture-only datasheet pages are read with OCR instead of being skipped.</p></div></div>
+          <div class="feat"><div class="ic">L</div><div><h4>Live candidates</h4><p>Candidate parts come from a live distributor search filtered to your requirements.</p></div></div>
+        </div>
+      </div>
+      <div class="term" aria-label="Illustrative example of a derivation shown by PowerCrux">
+        <div class="term-bar"><i></i><i></i><i></i><span>derivation · output capacitor (illustrative)</span></div>
+<pre><span class="c"># every derived value shows where it came from</span>
+<span class="h">C_eff</span> at V_DC = 12 V
+  source   : DC bias curve, maker data file
+  points   : 10 V → 61 %,  15 V → 44 %
+  method   : linear interpolation
+  result   : 54.2 % of C_nom
+<span class="h">C_eff</span>    = 22 µF × 0.542 = <span class="a">11.9 µF</span> per part
+<span class="h">bank</span>     = 4 × 11.9 µF   = <span class="a">47.7 µF</span>
+required = 38.0 µF  (load step, ΔV limit)
+<span class="g">margin   = +25.5 %   PASS</span></pre>
+      </div>
+    </div>
+  </section>
+
+  <section id="context">
+    <p class="sec-label">Context awareness</p>
+    <h2>The same part can be right for one design and wrong for another.</h2>
+    <p class="sub">A power stage in a robot doesn't see a lab supply. Motors brake and push energy back onto the bus, actuators step the load hard, and parts heat and cool with every duty cycle. PowerCrux understands the electrical environment your converter lives in and turns it into the real stresses each part must survive.</p>
+    <div class="split">
+      <div class="feature-list">
+        <div class="feat"><div class="ic">E</div><div><h4>You set the application environment</h4><p>Robotics, industrial motor drive, EV inverter or consumer. That choice sets how severe the thermal cycling on packages and bond wires is taken to be, and for motor drives and EV inverters, that switches are expected to carry automotive or industrial qualification.</p></div></div>
+        <div class="feat"><div class="ic">L</div><div><h4>Margin that follows the load</h4><p>Saturation margin is load dependent. A robot's motor load needs more headroom than a well-behaved load, so the saturation current an inductor must offer scales with the load it drives.</p></div></div>
+        <div class="feat"><div class="ic">T</div><div><h4>Stress at the worst moment</h4><p>Your load step, input voltage transient and output voltage overshoot and undershoot limits feed the requirements each part is checked against, not just steady-state values.</p></div></div>
+      </div>
+      <div class="term" aria-label="Illustrative example of how context becomes component requirements">
+        <div class="term-bar"><i></i><i></i><i></i><span>context → stress (illustrative)</span></div>
+<pre><span class="c"># the same operating point, read in context</span>
+<span class="h">environment</span> = robotics
+  packages  → thermal cycling: moderate
+<span class="h">load</span>        = robotics motor load
+  inductor  → <span class="a">I_L,peak = I_out,max + ΔI_L / 2</span>
+              <span class="a">Isat,usable ≥ k_load × I_L,peak</span>
+              k_load higher than for a
+              well-behaved load
+<span class="h">transients</span>  = load step, input ΔV
+  output caps → bank sized for the step
+  input caps  → ripple and ESR at worst case
+<span class="g">→ every part checked against these stresses</span></pre>
+      </div>
+    </div>
+  </section>
+
+  <section id="deterministic">
+    <p class="sec-label">Deterministic by design</p>
+    <h2>Smart where it helps. Strict where it matters.</h2>
+    <p class="sub">Intelligence goes into finding parts and reading datasheets. The decision itself stays deterministic, so the engineering reasoning is always correct, repeatable and open to challenge.</p>
+    <div class="principles">
+      <div class="pr"><h4>Same inputs, same answer</h4><p>Every pass or fail comes from a written engineering rule and a stated datasheet value. Run it twice, get the same result.</p></div>
+      <div class="pr"><h4>Every step shown</h4><p>The graph that was read, the points taken, the interpolation and the arithmetic. You can follow it and disagree with it.</p></div>
+      <div class="pr"><h4>Honest about gaps</h4><p>When a datasheet doesn't give what a check needs, PowerCrux says it can't assess that risk instead of assuming a value.</p></div>
+    </div>
+    <div class="gap-demo">
+      <div class="gap-copy">
+        <h3>What &ldquo;can&rsquo;t assess&rdquo; looks like</h3>
+        <p>A headline rating without its definition isn't a number you can design with. PowerCrux names the gap instead of filling it.</p>
+        <p class="hint">Click or tap the card to turn it.</p>
+      </div>
+      <div class="flip" role="button" tabindex="0" aria-pressed="false" aria-label="Example of a check PowerCrux can't assess. Turn the card to see why.">
+        <div class="flip-in">
+          <div class="face front">
+            <div class="fh"><span>Inductor candidate · saturation</span><span>illustrative</span></div>
+            <div class="frow">
+              <div class="k">Saturation current<small>datasheet prints I_sat = 12 A</small></div>
+              <span class="v na">can't assess</span>
+            </div>
+            <div class="frow">
+              <div class="k">Definition of I_sat<small>inductance drop (%) not stated</small></div>
+              <span class="v warn">missing</span>
+            </div>
+            <p class="turn">Turn the card to see why &rarr;</p>
+          </div>
+          <div class="face back">
+            <div class="fh"><span>Why it can't be assessed</span><span>illustrative</span></div>
+            <div class="why"><b>The gap</b><span>The datasheet prints I_sat but not the inductance drop it is defined at. 12 A at a 10 % drop and 12 A at a 30 % drop are very different parts.</span></div>
+            <div class="why"><b>What PowerCrux does</b><span>It doesn't guess a definition. I_sat is not used, and the part stays in the list marked can't assess, with the gap named.</span></div>
+            <div class="why"><b>What's open</b><span>Yours to confirm before you rely on it, for example with the maker.</span></div>
+            <p class="turn">&larr; Turn back</p>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="scope">
+    <p class="sec-label">Scope</p>
+    <h2>Where PowerCrux is today.</h2>
+    <div class="scope">
+      <div class="sc now"><span class="tag">Available now</span><h4>DC-DC buck converters</h4><p>MOSFETs, inductor, output and input capacitors, assessed as one design. Built first for robotics power rails such as 48 V buses.</p></div>
+      <div class="sc next"><span class="tag">On the roadmap</span><h4>More topologies</h4><p>More converter topologies, from other DC-DC stages to AC-DC and isolated converters. Plus design sweeps across inductance and output capacitance, and learning from real-world failure outcomes.</p></div>
+    </div>
+  </section>
+
+  <div id="access" class="access">
+    <p class="sec-label">Early access</p>
+    <h2>Try it on a real design.</h2>
+    <p>PowerCrux is in early testing with power electronics engineers. If you design power stages and want to try it, or want to tell us what a tool like this must get right, get in touch.</p>
+    <a class="btn primary" href="mailto:yash@power-crux.com?subject=PowerCrux%20early%20access">Email yash@power-crux.com</a>
+  </div>
+
+</main>
+
+<footer>
+  <div class="wrap">
+    <span>&copy; 2026 PowerCrux</span>
+    <span class="mono">power-crux.com</span>
+  </div>
+</footer>
+
+<script>
+/* Margin scan (hero background). Illustrative only: the failure mechanisms are the ones PowerCrux checks for each
+   component; the verdicts are decoration, not a real part. */
+(function () {
+  var c = document.querySelector('.scan-bg');
+  if (!c || !c.getContext) return;
+  var hero = c.parentElement, x = c.getContext('2d');
+  // [component, failure mechanism], interleaved so neighbouring labels mix components
+  var MECH = [
+    ['MOSFET', 'thermal overstress'], ['Inductor', 'saturation'], ['Output cap', 'voltage stress'],
+    ['MOSFET', 'avalanche failure'], ['Input cap', 'ripple current heating'], ['Inductor', 'thermal overstress'],
+    ['MOSFET', 'parametric degradation'], ['Output cap', 'ripple heating'], ['MOSFET', 'gate oxide damage'],
+    ['Inductor', 'insulation breakdown'], ['MOSFET', 'shoot-through'], ['Input cap', 'mechanical cracking'],
+    ['MOSFET', 'induced dv/dt turn-on'], ['Output cap', 'capacitance loss under DC bias'], ['MOSFET', 'body diode degradation'],
+    ['Inductor', 'lead fatigue'], ['MOSFET', 'bond-wire fatigue'], ['Input cap', 'capacitance loss under DC bias'],
+    ['MOSFET', 'latch-up'], ['Inductor', 'corrosion'], ['MOSFET', 'package and interconnect']
+  ];
+  var VERDICTS = ['ok', 'ok', 'thin', 'ok', 'ok', 'n/a', 'ok', 'thin', 'ok', 'fail', 'ok', 'ok'];
+  var COLOURS = { 'ok': '61,220,132', 'thin': '245,158,11', 'n/a': '147,161,179', 'fail': '255,93,93' };
+  var FONT = "12px 'JetBrains Mono', ui-monospace, Consolas, monospace";
+  var FONT_SMALL = "10px 'JetBrains Mono', ui-monospace, Consolas, monospace";
+  var reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  var W = 0, H = 0, labels = [], running = false, t0 = performance.now(), raf = 0;
+
+  function rnd(s) { var v = Math.sin(s * 9301 + 49297) * 233280; return v - Math.floor(v); }
+
+  function layout() {
+    var r = c.getBoundingClientRect(), dpr = Math.min(window.devicePixelRatio || 1, 2);
+    W = r.width; H = r.height;
+    c.width = Math.round(W * dpr); c.height = Math.round(H * dpr);
+    x.setTransform(dpr, 0, 0, dpr, 0, 0);
+    var cw = W < 700 ? 250 : 300, ch = W < 700 ? 74 : 84, k = 0, n = 0;
+    labels = [];
+    for (var gy = ch * 0.75; gy < H - 8; gy += ch) {
+      for (var gx = 18; gx < W - 120; gx += cw) {
+        k++;
+        if (rnd(k + 0.5) < 0.3) continue;
+        var mech = MECH[n++ % MECH.length];
+        x.font = FONT; var wt = x.measureText(mech[1]).width;
+        x.font = FONT_SMALL; var wc = x.measureText(mech[0]).width;
+        labels.push({ x: gx + rnd(k + 1.1) * Math.max(0, cw - wt - 70), y: gy + rnd(k + 2.3) * ch * 0.35,
+                      comp: mech[0], t: mech[1], w: wt, wc: wc,
+                      v: VERDICTS[Math.floor(rnd(k + 4.9) * VERDICTS.length)], m: 1 });
+      }
+    }
+    // keep the headline column readable
+    var kids = hero.children;
+    for (var i = 0; i < kids.length; i++) {
+      var e = kids[i];
+      if (e === c) continue;
+      var b = e.getBoundingClientRect(), mult = e.classList.contains('readout') ? 0 : 0.45;
+      var a = { l: b.left - r.left - 14, t: b.top - r.top - 10, r: b.right - r.left + 14, b: b.bottom - r.top + 10 };
+      labels.forEach(function (o) {
+        if (o.x + o.w + 56 > a.l && o.x < a.r && o.y + 4 > a.t && o.y - 26 < a.b) o.m = Math.min(o.m, mult);
+      });
+    }
+    labels = labels.filter(function (o) { return o.m > 0; });
+  }
+
+  function draw(t) {
+    x.clearRect(0, 0, W, H);
+    x.font = FONT;
+    var lit, s = -1e9;
+    if (!reduce) {
+      var period = 9;
+      s = ((t % period) / period) * (W + 420) - 200;
+      var g = x.createLinearGradient(s - 200, 0, s, 0);
+      g.addColorStop(0, 'rgba(59,130,246,0)'); g.addColorStop(1, 'rgba(59,130,246,0.16)');
+      x.fillStyle = g; x.fillRect(s - 200, 0, 200, H);
+      x.save();
+      x.shadowColor = 'rgba(59,130,246,0.9)'; x.shadowBlur = 14;
+      x.strokeStyle = 'rgba(125,180,255,0.95)'; x.lineWidth = 1.6;
+      x.beginPath(); x.moveTo(s + 0.5, 0); x.lineTo(s + 0.5, H); x.stroke();
+      x.restore();
+    }
+    labels.forEach(function (o) {
+      var d = s - o.x;
+      lit = (d > 0 && d < 340) ? 1 - d / 340 : 0;
+      var hit = (d > 0 && d < 40) ? 1 - d / 40 : 0;
+      // component (small, above) and failure mechanism: dim at rest, bright while the scan passes,
+      // white for a moment at the crossing
+      x.font = FONT_SMALL;
+      x.fillStyle = 'rgba(125,180,255,' + ((0.2 + 0.6 * Math.max(lit, hit)) * o.m).toFixed(3) + ')';
+      x.fillText(o.comp.toUpperCase(), o.x, o.y - 15);
+      x.font = FONT;
+      x.fillStyle = hit > 0
+        ? 'rgba(232,238,246,' + ((0.6 + 0.4 * hit) * o.m).toFixed(3) + ')'
+        : 'rgba(147,161,179,' + ((0.22 + 0.6 * lit) * o.m).toFixed(3) + ')';
+      x.fillText(o.t, o.x, o.y);
+      if (lit > 0) {
+        // verdict as a small tag: tinted pill + coloured text
+        var vx = o.x + o.w + 8, vw = x.measureText(o.v).width + 12, a = lit * o.m;
+        x.fillStyle = 'rgba(' + COLOURS[o.v] + ',' + (0.16 * a).toFixed(3) + ')';
+        x.strokeStyle = 'rgba(' + COLOURS[o.v] + ',' + (0.45 * a).toFixed(3) + ')';
+        x.lineWidth = 1;
+        x.beginPath();
+        if (x.roundRect) x.roundRect(vx, o.y - 12, vw, 17, 8.5); else x.rect(vx, o.y - 12, vw, 17);
+        x.fill(); x.stroke();
+        x.fillStyle = 'rgba(' + COLOURS[o.v] + ',' + Math.min(1, a * 1.1).toFixed(3) + ')';
+        x.fillText(o.v, vx + 6, o.y);
+      }
+    });
+  }
+
+  function loop(now) { draw((now - t0) / 1000); if (running) raf = requestAnimationFrame(loop); }
+  function start() { if (running || reduce) return; running = true; raf = requestAnimationFrame(loop); }
+  function stop() { running = false; cancelAnimationFrame(raf); }
+
+  layout(); draw(0);
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(function () { layout(); draw((performance.now() - t0) / 1000); });
+  var rt = 0;
+  window.addEventListener('resize', function () { clearTimeout(rt); rt = setTimeout(function () { layout(); draw((performance.now() - t0) / 1000); }, 150); });
+  var inView = true;
+  if ('IntersectionObserver' in window) {
+    new IntersectionObserver(function (es) { inView = es[0].isIntersecting; inView ? start() : stop(); }).observe(hero);
+  } else { start(); }
+  document.addEventListener('visibilitychange', function () { (document.hidden || !inView) ? stop() : start(); });
+})();
+</script>
+<script>
+/* Self-writing derivation: the datasheet example types itself out line by line when scrolled into view. */
+(function () {
+  var pre = document.querySelector('#datasheets .term pre');
+  if (!pre) return;
+  var reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  pre.innerHTML = pre.innerHTML.split('\n').map(function (l) { return '<span class="ln">' + (l || '&nbsp;') + '</span>'; }).join('');
+  if (reduce || !('IntersectionObserver' in window)) return;
+  var lines = [].slice.call(pre.querySelectorAll('.ln'));
+  pre.classList.add('typing');
+  function play() {
+    var at = 0.2;
+    lines.forEach(function (ln, i) {
+      var n = Math.max(1, ln.textContent.length), d = Math.min(0.9, Math.max(0.22, n * 0.022));
+      ln.style.animation = 'type ' + d + 's steps(' + n + ', end) ' + at + 's forwards';
+      setTimeout(function () {
+        lines.forEach(function (o) { o.classList.remove('cur'); });
+        ln.classList.add('cur');
+      }, at * 1000);
+      at += d + (i === lines.length - 2 ? 0.45 : 0.14);
+    });
+    setTimeout(function () {
+      pre.classList.remove('typing');
+      lines.forEach(function (o) { o.classList.remove('cur'); o.style.animation = ''; });
+      pre.classList.add('done');
+    }, at * 1000 + 150);
+  }
+  var io = new IntersectionObserver(function (es) {
+    if (es[0].isIntersecting) { io.disconnect(); play(); }
+  }, { threshold: 0.45 });
+  io.observe(pre);
+})();
+
+/* Honest gap card: turns over once when it comes into view; click, tap, Enter or Space turns it again. */
+(function () {
+  var card = document.querySelector('.flip');
+  if (!card) return;
+  function set(on) { card.classList.toggle('on', on); card.setAttribute('aria-pressed', on ? 'true' : 'false'); }
+  var touched = false;
+  card.addEventListener('click', function () { touched = true; set(!card.classList.contains('on')); });
+  card.addEventListener('keydown', function (e) {
+    if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); touched = true; set(!card.classList.contains('on')); }
+  });
+  if ('IntersectionObserver' in window) {
+    var io = new IntersectionObserver(function (es) {
+      if (es[0].isIntersecting) { io.disconnect(); setTimeout(function () { if (!touched) set(true); }, 1800); }
+    }, { threshold: 0.6 });
+    io.observe(card);
+  }
+})();
+</script>
+</body>
+</html>
