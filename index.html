@@ -517,13 +517,13 @@ required = 38.0 µF  (load step, ΔV limit)
   <div id="access" class="access">
     <p class="sec-label">Early access</p>
     <h2>Try it on a real design.</h2>
-    <p>PowerCrux is in early testing with power electronics engineers. If you design power stages and want to try it, or want to tell us what a tool like this must get right, leave your email and we'll reach out.</p>
+    <p>PowerCrux is in early testing with power electronics engineers. If you design power stages and want to try it, or want to tell us what a tool like this must get right, leave your work email and we'll reach out.</p>
     <form class="signup" id="signup" novalidate>
       <input type="hidden" name="access_key" value="7ea1dcf8-884a-4c66-85b8-46aa339c1d88">
       <input type="hidden" name="subject" value="PowerCrux early access request">
       <input type="hidden" name="from_name" value="power-crux.com">
       <input type="checkbox" name="botcheck" class="hp" tabindex="-1" autocomplete="off" aria-hidden="true">
-      <label for="su-email">Email address</label>
+      <label for="su-email">Work email <span class="opt">(company address; personal email such as Gmail is not accepted)</span></label>
       <input id="su-email" type="email" name="email" placeholder="you@company.com" required autocomplete="email">
       <label for="su-role">What best describes you? <span class="opt">(optional)</span></label>
       <input id="su-role" type="text" name="role" placeholder="e.g. power electronics engineer" autocomplete="organization-title" maxlength="120">
@@ -720,9 +720,20 @@ required = 38.0 µF  (load step, ΔV limit)
   if (!f) return;
   var msg = f.querySelector('.su-msg'), btn = f.querySelector('button[type=submit]'), email = f.querySelector('#su-email');
   function say(text, cls) { msg.textContent = text; msg.className = 'su-msg' + (cls ? ' ' + cls : ''); }
+  /* Early access is for engineers at companies: personal email providers are turned away. */
+  var PERSONAL = ['gmail.com', 'googlemail.com', 'ymail.com', 'rocketmail.com', 'msn.com', 'icloud.com', 'me.com', 'mac.com',
+    'aol.com', 'proton.me', 'protonmail.com', 'protonmail.ch', 'pm.me', 'tutanota.com', 'tuta.io', 'mail.com', 'email.com',
+    'zoho.com', 'zohomail.com', 'mail.ru', 'qq.com', '163.com', '126.com', 'sina.com', 'rediffmail.com', 'fastmail.com',
+    'hey.com', 'duck.com', 'web.de', 't-online.de', 'comcast.net', 'verizon.net', 'att.net', 'sbcglobal.net', 'cox.net',
+    'charter.net', 'earthlink.net', 'naver.com', 'hanmail.net', 'inbox.com', 'orange.fr', 'wanadoo.fr', 'free.fr', 'libero.it'];
+  function isPersonal(addr) {
+    var d = String(addr).trim().toLowerCase().split('@').pop();
+    return PERSONAL.indexOf(d) !== -1 || /^(yahoo|hotmail|outlook|live|gmx|yandex)\.[a-z.]+$/.test(d);
+  }
   f.addEventListener('submit', function (e) {
     e.preventDefault();
     if (!email.value.trim() || !email.checkValidity()) { say('Please enter a valid email address.', 'err'); email.focus(); return; }
+    if (isPersonal(email.value)) { say('Please use your work email. Personal addresses such as Gmail, Yahoo or Outlook are not accepted.', 'err'); email.focus(); return; }
     var data = {};
     new FormData(f).forEach(function (v, k) { data[k] = v; });
     if (data.botcheck) return;
